@@ -36,7 +36,7 @@ Flag unsafe tool behavior:
 - Calling unavailable tools or hallucinated tool names.
 - Prompt instructions that conflict with the tool/action description.
 - Overlapping tools without disambiguation.
-- More than 20 tools.
+- Many tools, especially overlapping ones (more than about 20 is a rule of thumb, not a platform limit).
 
 If the list of available tools/actions is not provided, **do not invent it.** Mark the issue `Needs available-tool context`, explain what's required, and treat the tool-reliability review as incomplete.
 
