@@ -27,6 +27,9 @@ If you use the connector, keep this plugin installed anyway — the skills below
 | `call-report` | Builds call-volume and outcome reports for an agent, workspace, or agency: statuses, durations, call reasons from extractors, transfer and booking results, and trends, with every percentage shown against its count. |
 | `build-action` | Creates, tests, and attaches actions (custom HTTP, extractors, transfers, SMS, booking, email) using the exact MCP field shapes, with secrets kept out of chat. |
 | `diagnose-call` | Investigates why a specific call went wrong (transfer, cut-off, silence, failed action or webhook) and labels each cause as confirmed, likely, or not determinable from the available data. |
+| `debug-action` | Finds out why an action or webhook keeps failing across calls (custom HTTP, post-call webhooks, bookings, transfers, SMS), reproduces it with read-only checks first, and fixes it only after approval. |
+| `build-knowledge-base` | Turns a website, document, or FAQ into well-named knowledge base items, attaches the knowledge base with search instructions, and checks the agent answers from it. |
+| `agency-audit` | Inventories agents across an agency's subaccounts (inbound agent and number, language, voice, LLM, actions, knowledge base, forgotten drafts, call health) and reports the gaps in one table. Read-only by default. |
 
 Claude invokes these automatically when the task fits; you can also run them explicitly, e.g. `/synthflow:call-review`.
 

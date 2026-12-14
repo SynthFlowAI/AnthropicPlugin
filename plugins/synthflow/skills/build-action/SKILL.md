@@ -1,6 +1,6 @@
 ---
 name: build-action
-description: Create, update, test, and attach Synthflow agent actions over MCP — custom HTTP actions, information extractors, transfers, SMS, real-time booking (Cal.com, GoHighLevel), IVR navigation, custom evaluations, and call-summary emails. Use this whenever the user wants to give an agent a new capability, connect it to an API or CRM, extract data from calls, add a transfer or SMS, set up booking, change an action's URL, body, or variables, or fix an action that isn't firing or is failing. Trigger on phrases like "add an action", "call my API during the call", "extract the caller's email", "set up a transfer", "connect booking", "update the webhook URL", or "the action isn't working".
+description: Create, update, test, and attach Synthflow agent actions over MCP — custom HTTP actions, information extractors, transfers, SMS, real-time booking (Cal.com, GoHighLevel), IVR navigation, custom evaluations and call-summary emails. Use this whenever the user wants to give an agent a new capability, connect it to an API or CRM, extract data from calls, add a transfer or SMS, set up booking, or change an action's URL, body or variables, e.g. "add an action", "call my API during the call", "extract the caller's email", "set up a transfer" or "update the webhook URL". To find out why an existing action is failing or not firing, use debug-action.
 ---
 
 # Build Action
@@ -13,8 +13,6 @@ Actions are what an agent can do beyond talking: call an API, extract data after
 
 The MCP action tools have their own field names, which differ from the REST API and from the dashboard labels. Most failed action calls come from using the wrong field names, so follow the shapes below exactly, and read an existing action with `get_action` before changing it.
 
-This playbook runs on the Synthflow MCP tools, whether they come from the plugin's bundled server or the official Synthflow connector.
-
 ## Tools this uses
 
 - **`list_actions`**, **`get_action`** — find existing actions; read exact field names before any update.
@@ -23,19 +21,18 @@ This playbook runs on the Synthflow MCP tools, whether they come from the plugin
 - **`create_action`** — `name`, `type`, `action_data`.
 - **`update_action`** — `action_slug`, `update_data`, `confirmed`.
 - **`initialize_action`** — sends a test request for a **custom** action and activates it. Required after creating or changing one.
-- **`attach_action_to_agent`** / **`detach_action_from_agent`** — `model_id`, `action_slug`, `attachment_type` (`before`, `during`, `after`), `confirmed`.
+- **`attach_action_to_agent`** / **`detach_action_from_agent`** — `model_id`, `action_slug`, `attachment_type` (`before`, `during`, `after`), `confirmed`. Both change the **live agent immediately** and save a new version; neither goes into a draft.
 - **`get_agent_actions`** — what's attached to an agent now.
 - **`list_webhook_logs`**, **`get_webhook_log_detail`** — request and response of real action executions, for debugging.
 
-Some tool descriptions mention `confirm_action` and `show_form`. Those UI tools don't exist over MCP:
-
-- **Confirmation:** state the change in the chat (action, agent, timing, what changes) and get the user's explicit yes before calling a tool with `confirmed: true`.
+- **Confirmation:** if a tool's description says the server asks the user to confirm the call, don't ask in the chat first: call the tool and leave `confirmed` out, and the server shows the user the change and asks once. Otherwise confirm in the chat: state the change (action, agent, timing, what changes), get the user's explicit yes, then call the tool with `confirmed: true`.
 - **Secrets:** never ask the user to paste an API key or token into the chat, and never put one in `action_data`. Create the action without the credential and have the user add it in the action's settings in the Synthflow dashboard.
 
 ## Step 0 — Plan
 
-1. **Reuse first.** `list_actions` with a search term. If a similar action exists, prefer updating or reusing it over creating a duplicate. An action can be attached to several agents.
-2. **Pick the type and timing.**
+1. **Target agent.** Resolve the exact `model_id` of the agent the action is for with `list_agents`. Never guess. If the agent is in a subaccount, `list_subaccounts` and pass its `workspace_id` on every call below.
+2. **Reuse first.** `list_actions` with a search term. If a similar action exists, prefer updating or reusing it over creating a duplicate. An action can be attached to several agents.
+3. **Pick the type and timing.**
 
 | Need | `type` | Usual `attachment_type` |
 |---|---|---|
@@ -48,14 +45,14 @@ Some tool descriptions mention `confirm_action` and `show_form`. Those UI tools 
 | Score the call against criteria | `custom_eval` | `after` |
 | Email a summary of every completed call | `email` | `after` |
 
-3. **Side effects.** If the action writes to a real system (creates orders, bookings, tickets, sends messages), say so and agree how to test it safely — a sandbox URL, a test record, or a test copy of the agent.
+4. **Side effects.** If the action writes to a real system (creates orders, bookings, tickets, sends messages), say so and agree how to test it safely — a sandbox URL, a test record, or a test copy of the agent. Every test request (`test_api_call`, `initialize_action`) to such an endpoint needs the user's explicit yes first (Step 3).
 
 MCP-server actions (`type: "mcp"`) can't be created here — they're configured in the dashboard under Settings → MCP.
 
 ## Step 1 — Prerequisites
 
 - **Booking and provider-backed actions:** call `list_integrations`. If the provider (Cal.com, GoHighLevel, …) is missing or `is_configured` is false, stop and tell the user to connect it on the Integrations page first.
-- **Custom actions:** call the endpoint with `test_api_call`, using realistic example values, to see the actual response. Build the action's inputs and the agent's use of the response from what comes back, not from assumptions.
+- **Custom actions:** call the endpoint with `test_api_call`, using realistic example values, to see the actual response. Build the action's inputs and the agent's use of the response from what comes back, not from assumptions. If the request writes data or sends a message, get the user's explicit yes first (Step 3).
 
 ## Step 2 — Create with the right shape
 
@@ -78,7 +75,6 @@ Pass these as `action_data`. Use exactly these field names — aliases from the 
 
 - `http_method` is lowercase. `body` is an object, with `{placeholders}` matching `input_variables` names.
 - `description` and `prompt` decide **when** the LLM calls the action — make them specific.
-- Keep descriptions short; some fields are limited to 256 characters.
 
 **`info` — information extractor**
 
@@ -97,12 +93,15 @@ Pass these as `action_data`. Use exactly these field names — aliases from the 
 ```
 
 - `phone_number` in E.164. `mode` is `cold_transfer`, `warm_transfer`, or `warm_transfer_with_context`.
+- Text limits: `trigger`, `call_transfer_info.message`, `call_transfer_info.human_detection_announcement`, and `advanced.trying_message`, `advanced.answered_message` and `advanced.no_answer_message` are at most **256 characters** each. `advanced.extension` is at most 10 characters, or a single `{variable}` or `<variable>` placeholder.
 
 **`sms`**
 
 ```json
-{ "content": "Thanks for calling. Book here: https://example.com/book", "instructions": "Send after the caller agrees to receive the booking link." }
+{ "content": "Thanks for calling. Book here: https://example.com/book", "condition": "Send after the caller agrees to receive the booking link." }
 ```
+
+- `condition` is when to send the SMS. Don't use `instructions` for it, even where a tool description says so: an SMS action drops that key and is left with no trigger.
 
 **`booking`** — always nested under `config`:
 
@@ -130,23 +129,24 @@ Check the response:
 - The status is 2xx and the body contains what the agent needs.
 - If it fails, read the error, compare the request with what worked in `test_api_call`, fix with `update_action`, and initialize again. Common causes: wrong method, a body placeholder that doesn't match an input variable name, a missing auth header (have the user set it in the dashboard), or a slow endpoint (consider `failure_timeout` and a `start_message` so the caller isn't left in silence).
 
-`initialize_action` calls the real endpoint. If it writes data, use test values and tell the user.
+`initialize_action` calls the real endpoint, and so does `test_api_call`. Before any request that writes data or sends a message, show the user the exact URL and the example values, and send it only after their explicit yes. Use test values.
 
 ## Step 4 — Attach
 
 1. `get_agent_actions` for the target agent — note what's attached already, so you don't duplicate an action or remove one by mistake.
-2. Tell the user which action you'll attach, to which agent, and when (`before`, `during`, or `after`), and get a yes.
-3. `attach_action_to_agent` with `confirmed: true`.
-4. `get_agent_actions` again — the action is attached once, with the right timing.
+2. Tell the user that attaching changes the live agent straight away, with no draft to review or publish. Detaching works the same way. Their approval of that live change is the confirmation in the next step; don't ask twice.
+3. Confirm the attach (see **Confirmation** above): if `attach_action_to_agent`'s description says the server asks the user, call it with `confirmed` left out. Otherwise tell the user which action you'll attach, to which agent, and when (`before`, `during`, or `after`), get a yes, and call it with `confirmed: true`.
+4. Check the result: the server prompt may come back declined, in which case nothing was attached.
+5. `get_agent_actions` again — the action is attached once, with the right timing.
 
 If the agent's prompt must mention the action (when to use it, what to say while it runs), make that change through the `safe-agent-change` skill, and check that attached actions survive the publish.
 
 ## Updating an existing action
 
-1. `get_action` first — always. Use its exact field names.
-2. Show the user the fields that will change, get a yes, then `update_action` with only those fields in `update_data` and `confirmed: true`.
-3. For custom actions, `initialize_action` again.
-4. Remember an action may be attached to several agents — the change affects all of them. Say so when it applies.
+1. `get_action` first — always. Use its exact field names, and note the agents in its `assistants` list: the change applies to every one of them.
+2. If the action is attached to more than one agent, tell the user which agents the change affects before anything else. Do this before asking for a yes in the chat, and also before calling `update_action` when the server asks the user: the server's prompt doesn't list the agents.
+3. Call `update_action` with only the changing fields in `update_data`. If its description says the server asks the user to confirm, leave `confirmed` out and let the server ask. Otherwise show the user the fields that will change and the agents they affect, get a yes, and pass `confirmed: true`.
+4. For custom actions, `initialize_action` again.
 
 If `update_action` returns `Could not edit action …`, re-read it with `get_action`, check you're using the stored field names (`http_method`, `body`, `input_variables`, `start_message`, `failure_message`, `failure_timeout`), and retry once with a smaller change.
 
@@ -163,7 +163,9 @@ After a test call or simulation (see `regression-test`):
 - **Read before you write.** `get_action` before every update; `get_agent_actions` before every attach or detach.
 - **Exact field names.** Use the shapes above; don't mix in REST or dashboard names.
 - **No secrets in chat or payloads.** Credentials go in the dashboard.
-- **Explicit yes before `confirmed: true`.** For attach, detach, and update.
+- **Attach and detach are live.** They change the live agent at once, not a draft. Never describe them as draft changes.
+- **Confirm once.** For attach, detach, and update: when the tool's description says the server asks the user, leave `confirmed` out and don't also ask in the chat; otherwise get an explicit yes in the chat before `confirmed: true`.
 - **Integrations before booking.** Stop if the provider isn't connected.
 - **Initialize every custom action change.**
+- **Real endpoints have side effects.** Show the exact URL and example values and get an explicit yes before any test request that writes data or sends a message.
 - **Say what you can't do.** If a capability isn't exposed over MCP (MCP-server actions, editing per-agent input mappings without re-attaching, Flow Designer node wiring), say so and point to the dashboard.

@@ -1,6 +1,6 @@
 ---
 name: diagnose-call
-description: Investigate why a specific Synthflow call (or a small set of similar calls) went wrong — failed or missed transfers, calls cut off, the agent going silent or repeating itself, actions or webhooks that didn't fire or failed, wrong data captured, or outbound calls that didn't connect. Use this whenever the user points at a call or a phone number and asks what happened or why, e.g. "why did this call drop", "the transfer didn't ring", "the booking didn't happen on this call", "the webhook never arrived", or "check the call from +1… this morning". For an audit of many recent calls, use the call-review skill instead.
+description: Investigate what went wrong on one specific Synthflow call, or a few similar calls, that the user identifies by call id, phone number or time — a failed or missed transfer, a call cut off, the agent going silent or repeating itself, wrong data captured, or an outbound call that didn't connect. Use this whenever the user points at a call and asks what happened or why, e.g. "why did this call drop", "the booking didn't happen on this call", or "check the call from +1… this morning". For an action or webhook that keeps failing across calls, use debug-action; for an audit of many recent calls, use call-review.
 ---
 
 # Diagnose Call
@@ -9,17 +9,17 @@ description: Investigate why a specific Synthflow call (or a small set of simila
 
 Find out what actually happened on a call, and why, from the evidence Synthflow exposes: the call record, transcript, timeline, executed actions, end-call reason, and webhook logs. Then say clearly what's confirmed, what's likely, and what can't be determined from these tools.
 
-This playbook runs on the Synthflow MCP tools, whether they come from the plugin's bundled server or the official Synthflow connector. It is read-only.
+This skill is read-only.
 
 ## Tools this uses
 
-- **`list_calls`** — find the call: by `lead_phone_number` (partial match), `model_id`, date range, `call_status`, `end_call_reason`, `duration_min`/`duration_max`.
+- **`list_calls`** — find the call: by `lead_phone_number` (exact match: normalize the number to E.164 first, e.g. `+14155550123`; a leading `+` is optional), `model_id`, date range, `call_status`, `end_call_reason`, `duration_min`/`duration_max`. Without `from_date`/`to_date` it searches only the **last 7 days**, and it cuts any window longer than **31 days** to 31 days.
 - **`get_call_details`** — transcript, timeline, executed actions, end-call reason, labels, recording URL.
 - **`get_call_details_batch`** — up to 25 calls at once, for comparing similar calls.
-- **`list_webhook_logs`** — action and webhook executions, filterable by `call_id`, `model_id`, `status`, `webhook_type` (`custom_action`, `external_webhook`, `inbound_webhook`), `time_range` (up to `7d`).
+- **`list_webhook_logs`** — action and webhook executions, filterable by `call_id`, `model_id`, `status`, `webhook_type` (`custom_action`, `external_webhook`, `inbound_webhook`), `time_range` (`15m`, `1h`, `24h` or `7d`; `7d` is the longest). Leave `time_range` out to search every stored log, which is what you want when filtering by `call_id`.
 - **`get_webhook_log_detail`** — full request, response, status code, duration, and error for one execution.
-- **`get_agent`**, **`get_agent_actions`**, **`get_action`** — the configuration the call ran with.
-- **`list_agent_versions`** — whether the agent changed around the time of the call.
+- **`get_agent`**, **`get_agent_actions`**, **`get_action`** — the agent's and actions' **current** configuration, which may differ from what the call ran with.
+- **`list_agent_versions`**, **`get_agent_version_diff`** — whether the agent changed around the time of the call, and what changed. Check these before blaming a setting you read from the current configuration.
 - **`search_docs`** — how a feature is supposed to behave.
 
 ## What these tools can't show
@@ -29,11 +29,10 @@ Be upfront about this — it decides what you can conclude:
 - **Audio:** recordings can't be played over MCP. Latency, interruptions, silence, and mispronunciation can't be confirmed from a transcript. Share the recording URL and ask the user to listen at the timestamp.
 - **Telephony internals:** there's no SIP signalling, carrier error codes, RTP or media traces, or trunk registration status. When the evidence points at the phone network, say so and recommend opening a support ticket with the call id.
 - **Flow Designer internals:** there's no per-node execution trace. You can see what the agent said and which actions ran, not which node it was in.
-- **Webhook logs** only go back 7 days through `list_webhook_logs`.
 
 ## Step 1 — Find the call
 
-Use whatever the user gave: call id, phone number, agent, time. With a phone number and an approximate time, `list_calls` with `lead_phone_number` and a narrow date range. If several calls match, list them (time, duration, status, agent) and confirm which one. Don't guess.
+If the agent is in a subaccount, `list_subaccounts` and pass its `workspace_id` on every call below. Then use whatever the user gave: call id, phone number, agent, time. With a phone number and an approximate time, `list_calls` with `lead_phone_number` and a narrow, explicit `from_date`/`to_date`. If the call may be older than 7 days or the time is vague, search back in 31-day chunks with explicit dates rather than one long window; a call that isn't found in one chunk may be in an earlier one. If several calls match, list them (time, duration, status, agent) and confirm which one. Don't guess.
 
 If the issue repeats ("all transfers failed today"), pick 3–5 representative calls and fetch them with `get_call_details_batch`.
 
@@ -51,7 +50,7 @@ Write down a one-line timeline of what happened before forming a theory.
 ## Step 3 — Follow the symptom
 
 **Transfer didn't connect or didn't ring**
-1. Did the transfer action run? Check `executed_actions`. If it never ran, the cause is the trigger: compare the transcript with the action's `trigger` (`get_action`) and the prompt's transfer rules.
+1. Did the transfer action run? Check `executed_actions`. Its absence alone doesn't prove the trigger failed. Check that the action was attached to the agent at the time (`get_agent_actions`, and Step 4 for changes since), then compare the transcript with the action's `trigger` (`get_action`) and the prompt's transfer rules. If the evidence doesn't settle it, report the cause as unknown.
 2. If it ran: check the destination number (E.164, correct number), the mode (cold or warm), and what the transcript shows after the transfer started — hold message, failure message, or silence.
 3. Compare with other transfers to the same number (`list_calls` + batch). If all fail, suspect the destination or the carrier; if only some fail, look at the time of day, busy or no-answer, and the timeout.
 4. Beyond this, it's telephony. Say what the record shows and recommend a support ticket with the call ids.
@@ -71,7 +70,7 @@ Write down a one-line timeline of what happened before forming a theory.
 **Action or webhook didn't fire, or failed**
 1. `executed_actions` on the call: did it run at all?
    - **Didn't run:** check it's attached to the agent with the expected timing (`get_agent_actions`), and whether the conversation met its trigger or description.
-   - **Ran and failed:** `list_webhook_logs` with the `call_id`, then `get_webhook_log_detail`. Read the request (URL, method, body — were the variables filled?) and the response (status code, body, duration).
+   - **Ran and failed:** `list_webhook_logs` with the `call_id` and no `time_range` (so older calls are covered), then `get_webhook_log_detail`. Read the request (URL, method, body — were the variables filled?) and the response (status code, body, duration).
 2. Common causes: a 4xx from the user's API (auth, wrong field), a timeout, an input variable the agent never collected, or an action changed recently without being re-initialized.
 3. Post-call webhooks: `webhook_type: "external_webhook"`. Check the URL on the agent and the response the receiver gave.
 
@@ -95,7 +94,7 @@ Write down a one-line timeline of what happened before forming a theory.
   - **Confirmed** — shown directly by the record, transcript, or logs (quote or cite it);
   - **Likely** — consistent with the evidence but not proven;
   - **Can't be determined here** — needs the recording, telephony logs, or Synthflow support.
-- **Fix:** the specific change, if there is one (prompt, action config, agent setting, destination number), and which skill to use for it (`safe-agent-change`, `build-action`). If it's a platform or telephony issue, what to include in the support ticket: call ids, times, numbers, and what you ruled out.
+- **Fix:** the specific change, if there is one (prompt, action config, agent setting, destination number), and which skill to use for it (`safe-agent-change`, `build-action`, or `debug-action` when an action or webhook keeps failing across calls). If it's a platform or telephony issue, what to include in the support ticket: call ids, times, numbers, and what you ruled out.
 - **How to confirm the fix:** a test call or `regression-test` scenario that reproduces the problem.
 
 ## Rules

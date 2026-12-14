@@ -73,8 +73,11 @@ The plugin also ships task-specific skills that Claude loads on demand to follow
 - **call-report** — builds call-volume and outcome reports (statuses, durations, call reasons, transfer and booking results, trends) for an agent, workspace, or agency.
 - **build-action** — creates, tests, and attaches actions (custom HTTP, extractors, transfers, SMS, booking, email) with the exact field shapes the tools expect.
 - **diagnose-call** — investigates why a specific call went wrong and separates confirmed causes from likely ones and from what needs telephony logs or support.
+- **debug-action** — finds out why an action or webhook keeps failing across calls (custom HTTP, post-call webhooks, bookings, transfers, SMS), reproduces it, and fixes it with approval.
+- **build-knowledge-base** — turns a website, document, or FAQ into well-named knowledge base items, attaches the knowledge base with search instructions, and checks the agent answers from it.
+- **agency-audit** — inventories agents across an agency's subaccounts (inbound agent and number, language, voice, LLM, actions, knowledge base, forgotten drafts, call health) and reports the gaps in one table. Read-only by default.
 
-Skills activate automatically when their description matches your request (e.g. "review my calls", "audit this prompt before I publish", "update the prompt and publish it", "test the agent", "monthly call report", "why did this call drop"), so you generally don't need to invoke them by name.
+Skills activate automatically when their description matches your request (e.g. "review my calls", "audit this prompt before I publish", "update the prompt and publish it", "test the agent", "monthly call report", "why did this call drop", "my webhook keeps failing", "add my website to the agent", "check all my subaccounts"), so you generally don't need to invoke them by name.
 
 ## Example usage
 

@@ -1,6 +1,6 @@
 ---
 name: prompt-review
-description: Review AI voice-agent prompts, especially Synthflow Single-Prompt, for contradictions, missing context, unsafe tool/action behavior, escalation gaps, compliance risk, and regression risk. Use this when the user asks to review, audit, validate, improve, or compare a prompt before deployment.
+description: Review a Synthflow voice agent's prompt for contradictions, missing business context, unsafe action and transfer behaviour, escalation and end-call gaps, compliance risk, and regression risk between versions. Pulls the live prompt, any unpublished draft and the attached actions over MCP. Use this when the user asks to review, audit, critique or improve a prompt, or to check an edit before publishing, e.g. "review my prompt", "what's wrong with this prompt", "is this prompt ready to go live", or "check the draft before I publish". It's read-only. To apply the changes, use safe-agent-change; to test the agent's behaviour, use regression-test.
 ---
 
 # Prompt Review Skill
@@ -9,11 +9,13 @@ description: Review AI voice-agent prompts, especially Synthflow Single-Prompt, 
 
 Review an AI agent prompt before it is tested, deployed, or edited in production. Focus on whether the prompt is reliable, specific, safe, aligned with available tools/actions, and suitable for real customer conversations.
 
-Especially useful for Synthflow voice agents, Single-Prompt agents, Flow Designer node prompts, transfer flows, escalation logic, support/sales/qualification/booking agents, and any prompt that controls call behavior.
+It works for Single-Prompt agents, transfer flows, escalation logic, support/sales/qualification/booking agents, and any prompt that controls call behavior. Flow Designer node prompts can't be read over MCP (`get_agent` leaves out Flow Designer content), so ask the user to paste the nodes they want reviewed.
 
 ## Getting the material over MCP
 
-When the prompt lives in a Synthflow workspace rather than in the conversation, pull it with the Synthflow MCP tools: `get_agent` for the live prompt and settings, `get_agent_actions` / `get_action` for the action descriptions the prompt must agree with, and `list_agent_versions` / `get_agent_version_diff` when comparing an edit for regression risk. To check how a Synthflow feature actually works, search the official docs with `search_docs`, or with the `searchDocs` tool on the `synthflow-docs` server if the workspace tools aren't connected yet.
+When the prompt lives in a Synthflow workspace rather than in the conversation, pull it with the Synthflow MCP tools: `get_agent` for the live prompt and settings, `get_agent_actions` / `get_action` for the action descriptions the prompt must agree with, and `list_agent_versions` / `get_agent_version_diff` when comparing an edit for regression risk. To check how a Synthflow feature actually works, search the official docs with `search_docs`.
+
+`get_agent` returns only the live configuration, never an unpublished draft. To review a draft, check `list_agent_versions` for a row with `is_draft=true`, then call `get_agent_version_diff` with its default `version_id` (`draft`). It lists only the fields the draft changes, with their new values: review the draft's `new_value` for each changed field, and the live value from `get_agent` for every field the draft leaves alone. Say which version you reviewed.
 
 ## Core Review Philosophy
 
@@ -53,11 +55,11 @@ Common misplacements to flag: conditional rules inside Output ("if commercial ca
 
 These are objective and near-automatable. Flag any failure.
 
-- **Tool budget:** ≤ 20 tool calls per agent.
-- **Token length:** < 180k pass · 180k–200k warning · > 200k **fail, block release**.
+- **Tool count:** flag agents with many tools, especially overlapping ones (more than about 20 is a useful rule of thumb). Too many tools cause mis-selection.
+- **Prompt length:** flag long prompts. Every token is sent on every turn, so length adds latency and cost; a prompt that doesn't fit the LLM's context window blocks release.
 - **Variable / cache discipline:** fixed content first; reference variables **by name only, no curly braces** in the body; resolve them in a trailing block. Early inline `{vars}` break prompt caching (Medium regression).
 - **Rules placement:** no fat "CRITICAL RULES — READ FIRST" block; put each rule next to the behavior it governs; repeating only the 2–3 most critical at the end is fine.
-- **Physically-impossible instructions:** the LLM has no clock, can't count across turns, can't "think" between turns, and shouldn't be told to "use the knowledge base" (it's a parallel process Synthflow runs automatically) or to adopt a tone (tone lives in speech instructions, not the system prompt).
+- **Physically-impossible instructions:** the LLM has no clock, can't count across turns, can't "think" between turns, and shouldn't be told to "use the knowledge base": during a call the agent searches through a `search_knowledge_base` tool whose use condition is the KB's search instructions, so fix *when* it searches in the search instructions (see `build-knowledge-base`), not in the prompt. Tone of voice comes from the voice settings; the prompt controls wording and register.
 
 Full detail and the fix-it table: **`references/mechanical-checks.md`**.
 
@@ -74,7 +76,7 @@ Review every prompt for these categories. Detailed checklists per category are i
 
 ## Severity levels
 
-- **Critical** — unsafe behavior, compliance exposure, unauthorized data collection, wrong transfers, hallucinated tool calls, production-breaking. (e.g. collects card numbers; regulated advice when disallowed; non-existent tool in core workflow; books without confirmation; contradictory core-workflow instructions; no fallback for a failed critical tool; can end call before completion; > 200k tokens.)
+- **Critical** — unsafe behavior, compliance exposure, unauthorized data collection, wrong transfers, hallucinated tool calls, production-breaking. (e.g. collects card numbers; regulated advice when disallowed; non-existent tool in core workflow; books without confirmation; contradictory core-workflow instructions; no fallback for a failed critical tool; can end call before completion; prompt too long for the LLM's context window.)
 - **High** — likely inconsistent or fails in common scenarios. (missing business hours for booking; ambiguous trigger; unclear transfer path; undefined required fields; prompt/description conflict; missing objection handling; no recovery for empty results.)
 - **Medium** — works but reliability/maintainability/UX issues. (vague instructions; duplicated rules; long tone descriptions; misplaced rules; behavior in Output; missing spoken-formatting; early inline `{vars}`; physically-impossible instruction.)
 - **Low** — minor polish.
@@ -109,4 +111,4 @@ Keep findings actionable — every finding includes a concrete recommendation, n
 
 A review is complete only when it answers: (1) what could go wrong in a real call, (2) why, based on the prompt, (3) how the prompt should change, (4) what to test before deployment.
 
-Give a **maximum of 5** improvement suggestions. After the final report, ask the user whether they want you to apply the changes.
+Rank the findings by severity and lead the report with **at most 5** recommended changes; list the remaining findings after them. After the report, ask the user whether to apply the changes. If yes, use `safe-agent-change`: draft, diff, publish on approval.

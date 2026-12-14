@@ -2,8 +2,8 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "synthflow",
   "displayName": "Synthflow",
-  "description": "Connects Claude Code to the Synthflow AI voice-agent platform through its hosted MCP server, with skills for reviewing and reporting on calls, diagnosing failed calls, auditing prompts, making safe agent changes, building actions, and running regression tests, plus a docs-search connector.",
-  "version": "1.4.1",
+  "description": "Connects Claude Code to the Synthflow AI voice-agent platform through its hosted MCP server, with skills for reviewing and reporting on calls, diagnosing failed calls, debugging failing actions and webhooks, auditing prompts, making safe agent changes, building actions and knowledge bases, auditing agents across subaccounts, and running regression tests, plus a docs-search connector.",
+  "version": "1.5.0",
   "author": {
     "name": "Synthflow",
     "email": "fionn@synthflow.ai"

@@ -15,7 +15,7 @@ The loop:
 
 Use it before publishing a non-trivial change (see the `safe-agent-change` skill), after publishing to confirm a fix, or to reproduce a failure found by the `call-review` skill.
 
-This playbook runs on the Synthflow MCP tools, whether they come from the plugin's bundled server or the official Synthflow connector. Simulations place no phone calls.
+Simulations place no phone calls.
 
 ## Tools this uses
 
@@ -32,7 +32,13 @@ This playbook runs on the Synthflow MCP tools, whether they come from the plugin
 
 1. **Agent and workspace.** Resolve the exact `model_id` (and subaccount `workspace_id` if needed, via `list_subaccounts`). Never guess IDs.
 2. **What version is being tested.** Simulations run against the agent's configuration as Synthflow serves it. Don't assume a run picks up an unpublished draft. To test a change before it reaches production, apply it to a **test copy** of the agent (a separate agent with the same prompt and actions) and run the suite against that copy.
-3. **Side effects.** Simulated conversations can trigger the agent's attached actions — bookings, CRM writes, SMS, webhooks. Check `get_agent_actions`. If the agent has actions that write to real systems, tell the user before running, and recommend a test copy with those actions detached or pointed at a sandbox.
+   - **Making the copy.** There's no clone tool over MCP. Either the user duplicates the agent in the Synthflow app, or you call `create_agent` with the same `agent_type` and, in `fields`, an `agent_name` that marks it as a test copy plus the live agent's `prompt`, `language`, `greeting_message` and the six voice fields (`voice_id`, `voice_name`, `voice_accent`, `voice_language_code`, `voice_preview_url`, `voice_is_recommended`) from `get_agent`. Then attach sandbox actions (item 3) and the KB with `attach_knowledge_base_to_agent` (see `build-knowledge-base`).
+   - **What a `create_agent` copy doesn't carry over.** It gets only the fields you pass; everything else (LLM, transcriber, call settings) takes the template's defaults, so pass any setting the test depends on. `get_agent` leaves out webhook URLs, Flow Designer content and credentials, so those can't be copied. No actions or KB come with it, and actions attached to it have no trigger condition or input-variable mapping until the user sets them in the Synthflow app. Don't give it the production agent's phone number. Tell the user what the copy is missing before you run the suite.
+3. **Side effects.** Simulated conversations can trigger the agent's attached actions — bookings, CRM writes, SMS, webhooks. Check `get_agent_actions`. If the agent has actions that write to real systems, don't run the suite against it until the user has explicitly approved running with those actions live — telling them isn't approval. Recommend instead a test copy with those actions detached, or with **separate sandbox actions** in their place, and run against that copy.
+   - A test copy attached to the same actions shares the action records with the production agent. `update_action` edits the action record itself, not one agent's attachment, so changing a shared action's URL, target or credentials changes it for the production agent too: its live calls would start hitting the sandbox, and its bookings and CRM writes would stop reaching real systems.
+   - So never edit a shared action to point it at a sandbox. Create new sandbox actions with `create_action`, attach them only to the test copy with `attach_action_to_agent`, and detach the shared ones from the copy with `detach_action_from_agent`.
+   - Attaching and detaching don't go into a draft: each call changes the agent's live configuration at once. Check that `model_id` is the test copy's, never the production agent's, and get the user's explicit approval for each change before you make it, as `safe-agent-change` describes under "Attachments go live at once".
+   - Running the copy with any action that still writes to real systems needs the same explicit approval as running the production agent.
 
 ## Step 1 — Plan the cases
 
@@ -70,7 +76,7 @@ Don't include `base_agent_id` when creating custom cases.
 
 Call `execute_simulation_suite` with the `suite_id` and the `target_agent_id`. Keep `max_turns` at 20 unless the scenario needs a long conversation (multi-step booking, long intake), then raise it to 30–40.
 
-**If the call errors or times out,** the run may still have started. Check `list_simulations` filtered by `target_agent_id` before running again, so you don't start a duplicate batch.
+**If the call errors or times out,** the run may still have started. Never run the suite again on your own. `list_simulations` filtered by `target_agent_id` can show rows, but it can't tell you whether they come from this attempt or an earlier run of the same suite. Report what it found (case names, statuses, session ids) and ask the user whether to run the suite again.
 
 ## Step 4 — Collect results
 
@@ -111,7 +117,7 @@ Then a short summary:
 ## Rules
 
 - **Reuse before creating.** Don't duplicate suites or cases that already exist for the agent.
-- **No real-world side effects without the user knowing.** Check attached actions before running.
+- **No real-world side effects without the user's approval.** Check attached actions before running; prefer a test copy with them detached, or with separate sandbox actions attached only to that copy. Never edit an action the production agent shares to point it at a sandbox: `update_action` changes it for every agent it's attached to.
 - **Test what will ship.** If the user wants to test an unpublished change, use a test copy of the agent; don't assume the draft is what runs.
 - **Evidence over assertion.** Every reported failure cites the transcript.
 - **Separate agent failures from bad tests.** Don't "fix" the agent to satisfy a broken test case.

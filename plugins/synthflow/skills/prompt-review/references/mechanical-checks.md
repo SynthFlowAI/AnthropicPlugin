@@ -2,19 +2,15 @@
 
 Objective, near-automatable checks. Run these first on any prompt review and flag every failure.
 
-## Tool call budget
+## Tool count
 
-Maximum **20 tool calls** per agent. Flag any agent that exceeds it. OpenAI's broader reliability envelope is ≤100 tools and ≤20 args per tool; Synthflow caps at 20 tools. Too many tools for one workflow also causes mis-selection — recommend splitting the agent or consolidating overlapping tools.
+Flag agents with many tools; more than about **20** is a useful rule of thumb, not a platform limit. Too many tools for one workflow causes mis-selection, especially when their descriptions overlap — recommend splitting the agent or consolidating overlapping tools.
 
-## Prompt length (token gate)
+## Prompt length
 
-| Tokens | Status |
-|---|---|
-| < 180k | Pass |
-| 180k–200k | Warning |
-| > 200k | **Fail — block release** |
+The whole prompt is sent on every turn, so length adds latency and cost even when it fits. Flag long prompts, and treat a prompt that doesn't fit the LLM's context window as a release blocker.
 
-If approaching the limit, the highest-leverage cuts are usually:
+When a prompt is long, the highest-leverage cuts are usually:
 1. Redundant few-shot examples.
 2. Rules repeated in 3+ places.
 3. Verbose tone descriptions ("warm, friendly, conversational, approachable, helpful…" → "warm, conversational").
@@ -57,8 +53,8 @@ The model can't execute these, so writing them gets ignored or causes hallucinat
 
 | ❌ Don't write | Why | What to do instead |
 |---|---|---|
-| "Use the knowledge base when answering about hours/products." | The KB is a **parallel process** — Synthflow runs it automatically. Restating it confuses the model and wastes tokens. | Just describe the answer behavior. The KB is wired in. |
-| "Speak in a warm, friendly tone." | Tone is a TTS/voice property, not a language-model property. The system prompt can't shape it. | Put tone in the **speech instructions**, separate from the system prompt. |
+| "Use the knowledge base when answering about hours/products." | During a call the agent searches through a `search_knowledge_base` tool, and the KB's **search instructions** are that tool's use condition. The prompt doesn't decide when it searches; restating it wastes tokens and can conflict with the search instructions. | Fix *when* it searches in the KB's search instructions (see `build-knowledge-base`). In the prompt, describe only the answer behavior, e.g. what to say when nothing is found. |
+| "Speak in a warm, friendly tone." | Tone of voice comes from the voice settings, not from the prompt. | Choose the voice in the agent's voice settings. In the prompt, control wording and register ("short sentences, no jargon"). |
 | "Wait 5 seconds before responding." | The LLM has no clock and cannot pause. | Use a tool/action with a counter or timed event. |
 | "Count how many times the caller interrupted." | The LLM cannot reliably count across turns. | Use a state variable updated by a tool, then reference the variable. |
 | "Decide whether to end the call after thinking about it." | LLMs don't 'think' between turns; the next turn is fresh. | Use a hard gate (`IS_END_CALL_ALLOWED = ...`) that triggers an `end_call` tool. |
