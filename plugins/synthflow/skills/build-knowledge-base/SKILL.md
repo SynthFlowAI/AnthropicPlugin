@@ -17,7 +17,6 @@ A knowledge base (KB) is searched while the call runs: the agent looks up passag
 
 - **`list_knowledge_bases`**, **`get_knowledge_base`**, **`get_knowledge_base_item`** — existing KBs, their items, and one item's text (cut at 8,000 characters).
 - **`get_agent_knowledge_base`** — the KB attached to an agent now, its `search_instructions`, and its items.
-- **`fetch_url`** — read a public web page as text. Long pages are cut at 8,000 characters, ending in `[truncated]`. JSON responses (`content_type: "json"`) are cut at the same length with no marker.
 - **`create_knowledge_base`** — `name`, optional `default_search_instructions`.
 - **`add_knowledge_base_item`** — `slug`, `type`, `name`, and `text` (for `type: "text"`) or `link` (for `type: "link"`). Those are the only two types. The item is searchable as soon as the call returns.
 - **`delete_knowledge_base_items`** — `slug`, `item_slugs`, `confirmed`. Cannot be undone.
@@ -68,7 +67,7 @@ Say so when the user asks for one of these, and point them to the Knowledge Base
 
 - **Public web pages:** decide per page.
   - A page with stable, mostly relevant content: add it as a `link` item. Synthflow indexes that one page; it doesn't follow links from it.
-  - A page with a lot of navigation, ads or unrelated text, or one you need to split by topic: read it with `fetch_url` and add the relevant parts as `text` items. `fetch_url` cuts long pages at 8,000 characters, so check for `[truncated]` and don't present a cut page as complete. A JSON response is cut with no marker: if its `content` is 8,000 characters long, treat it as cut.
+  - A page with a lot of navigation, ads or unrelated text, or one you need to split by topic: read it with your own web-fetch tool, if you have one, and add the relevant parts as `text` items. If your tool cuts long pages, don't present a cut page as complete. Without a fetch tool, add it as a `link` item or ask the user to paste the content.
   - Pages behind a login can't be fetched; ask the user to paste the content.
 - **Documents:** the user uploads them in the Synthflow app, or pastes the text. Uploaded files are read as plain text and cut into passages of about 450 tokens: there's no OCR, so scanned pages and photos give the agent nothing to find, and tables come out as jumbled text. Prefer pasting the content, or a clean text or text-based PDF version of it.
 - **Pasted content:** add it as `text` items.

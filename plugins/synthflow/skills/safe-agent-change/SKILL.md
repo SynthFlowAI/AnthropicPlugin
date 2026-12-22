@@ -20,7 +20,7 @@ Agents that skip steps in this loop are where most production incidents start: a
 - **`get_current_workspace`**, **`list_subaccounts`** — confirm which workspace the agent lives in.
 - **`list_agents`**, **`search_agents_by_prompt`** — find the agent when the user hasn't given a `model_id`.
 - **`get_agent`** — the live agent's settings and prompt (not the draft's).
-- **`get_agent_actions`** — the actions attached to the agent: slug, name, action type and attachment type for each. It doesn't return trigger conditions or input-variable mappings.
+- **`get_agent_actions`** — the actions attached to the agent: slug, name, action type, attachment type and `input_variables_mapping` for each. It doesn't return trigger conditions.
 - **`list_agent_versions`** — published versions and any existing draft.
 - **`update_agent`** — saves most changes as a **draft**, but the fields listed under "Fields that go live at once" below apply to the live agent immediately.
 - **`get_agent_version_diff`** — what the draft changes compared to live: each changed field with its full old and new value.
@@ -42,7 +42,7 @@ Show every diff to the user yourself, in the chat.
 Before changing anything, capture and keep in the conversation:
 
 - `get_agent` — the live prompt and the settings you're about to touch.
-- `get_agent_actions` — every attached action: slug, name, action type and attachment type. Trigger conditions and input-variable mappings aren't in this result; don't claim to have recorded them.
+- `get_agent_actions` — every attached action: slug, name, action type, attachment type and input-variable mapping. Trigger conditions aren't in this result; don't claim to have recorded them.
 - `list_agent_versions` — the version marked `is_current=true` (your rollback target) and whether a **draft already exists**.
 
 **If a draft already exists,** stop and tell the user. Run `get_agent_version_diff` to show what it contains, and keep that result. Someone may have unpublished work in progress — your update would land on top of it, and publishing would ship their changes too. Ask whether to build on it or start from live; don't publish someone else's draft without them saying so.
@@ -83,7 +83,7 @@ If the change includes any of them:
 
 1. Before calling one, tell the user which action or knowledge base you'll attach or detach, on which agent (and, for an action, its attachment type), and that live calls change straight away.
 2. Call it only after the user explicitly approves that live change. Approval of a draft, or of the change as a whole, doesn't cover it. If the tool's description says the server asks the user to confirm, the server's prompt is that approval: tell the user what will happen first, then call it with `confirmed` left out.
-3. Check the tool result. If the user declined or cancelled the server's confirmation, or the call returned an error, nothing changed: say so, and don't report it as applied. Otherwise read the result back with `get_agent_actions` or `get_agent_knowledge_base`. A detached action re-attached later loses its trigger condition and input-variable mapping.
+3. Check the tool result. If the user declined or cancelled the server's confirmation, nothing changed: say so. If the call returned an error, don't assume either way, and don't retry on your own: read the attachments back with `get_agent_actions` or `get_agent_knowledge_base` and tell the user what the live agent has now. Otherwise read the result back with `get_agent_actions` or `get_agent_knowledge_base`. A detached action re-attached later loses its trigger condition and input-variable mapping; pass its old `input_variables_mapping` when you re-attach it to restore the mapping. Fixed values (`hardcoded_value`) show as `***REDACTED***` and can't be carried over a detach: ask the user for them again.
 
 Rules for the draft payload:
 
@@ -92,7 +92,7 @@ Rules for the draft payload:
   - No draft (including after the user discarded it in the Synthflow app): start from the prompt `get_agent` returned for **this same `model_id`** in Step 1.
   - Never send a prompt taken from another agent, a local file that might be stale, or an earlier read from before someone else changed it.
 - **Voice changes:** call `list_voices` first, then send all six voice fields together: `voice_id`, `voice_name`, `voice_accent`, `voice_language_code`, `voice_preview_url`, `voice_is_recommended`. Sending only `voice_id` leaves the agent's voice settings inconsistent.
-- **Don't send `action_bindings`.** Neither tool returns the attached actions' trigger conditions or input-variable mappings, so you can't build a complete list, and a list without them would lose them. To change which actions are attached, use `attach_action_to_agent` or `detach_action_from_agent`. They change the live agent at once, not the draft, so follow "Attachments go live at once" above. Changing a trigger condition or input-variable mapping isn't possible with these tools: point the user to the Synthflow dashboard.
+- **Don't send `action_bindings`.** Neither tool returns the attached actions' trigger conditions, so you can't build a complete list, and a list without them would lose them. To change which actions are attached, use `attach_action_to_agent` or `detach_action_from_agent`. They change the live agent at once, not the draft, so follow "Attachments go live at once" above. To change an attached action's input-variable mapping, call `attach_action_to_agent` again with the same `action_slug` and `attachment_type` and the full new `input_variables_mapping`: it replaces the whole mapping, so start from the one `get_agent_actions` returned, and it goes live at once like any attach. Changing a trigger condition isn't possible with these tools: point the user to the Synthflow dashboard.
 - **Known publish-time constraints**, so the draft doesn't fail later:
   - `synthesizer_fallback_provider` must differ from `voice_provider`.
   - `transcriber_endpointing` must be `100` or `300`.
@@ -114,7 +114,7 @@ Check before asking for approval:
 - **Attached actions are intact.** If the diff has no `attached_actions` change, the draft leaves every attachment as it is live, including trigger conditions and input-variable mappings. If it does, its old and new values list each attachment with its `action_id`, attachment type, trigger condition and input-variable mapping: check that only the attachments the user asked to change differ. If any other attachment is removed or altered, stop. Don't publish. Tell the user, and start the draft again from live. Re-attaching a dropped action with `attach_action_to_agent` changes the live agent at once, so it needs its own approval (see "Attachments go live at once").
 - **Prompt changes match the request.** For prompt edits, quote the changed lines, not the whole prompt.
 
-For a non-trivial prompt change, offer to run the `prompt-review` skill on the new prompt, or the `regression-test` skill against a test copy of the agent, before publishing.
+For a non-trivial prompt change, offer to run the `prompt-review` skill on the new prompt, or the `regression-test` skill against a test copy of the agent (made with `clone_agent`), before publishing.
 
 ## Step 4 — Publish on explicit approval
 
@@ -130,9 +130,9 @@ Publishing succeeding isn't the same as the agent being right. Verify:
 
 1. `list_agent_versions` — a new version is `is_current=true` and no draft remains.
 2. `get_agent` — the changed fields hold the new values.
-3. `get_agent_actions` — compare with the Step 1 baseline (slug, name, action type, attachment type), minus any action the user asked to remove. **Every other action that was attached before is still attached**, and the removed ones are gone. This result can't show trigger conditions or input-variable mappings; for those, rely on the Step 3 diff, and say so in the report.
+3. `get_agent_actions` — compare with the Step 1 baseline (slug, name, action type, attachment type, input-variable mapping), minus any action the user asked to remove. **Every other action that was attached before is still attached**, with the same mapping, and the removed ones are gone. This result can't show trigger conditions; for those, rely on the Step 3 diff, and say so in the report.
 
-If an action the user didn't ask to remove went missing, tell the user straight away, and offer either to roll back, or to re-attach it with `attach_action_to_agent`, which goes live at once and needs its own approval (see "Attachments go live at once"). Re-attaching doesn't restore its trigger condition or input-variable mapping: tell the user to restore those in the Synthflow dashboard, or roll back instead.
+If an action the user didn't ask to remove went missing, tell the user straight away, and offer either to roll back, or to re-attach it with `attach_action_to_agent`, which goes live at once and needs its own approval (see "Attachments go live at once"). Re-attaching restores its input-variable mapping only if you pass the baseline's `input_variables_mapping` (fixed values excepted: ask the user for those again), and never restores its trigger condition: tell the user to restore that in the Synthflow dashboard, or roll back instead.
 
 Suggest a test call or simulation to confirm behaviour, especially for prompt and voice changes.
 

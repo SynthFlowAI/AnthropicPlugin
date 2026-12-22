@@ -17,12 +17,11 @@ The MCP action tools have their own field names, which differ from the REST API 
 
 - **`list_actions`**, **`get_action`** — find existing actions; read exact field names before any update.
 - **`list_integrations`** — required before booking or any provider-backed action.
-- **`test_api_call`** — call the user's endpoint directly to see the real response before building on it.
 - **`create_action`** — `name`, `type`, `action_data`.
 - **`update_action`** — `action_slug`, `update_data`, `confirmed`.
 - **`initialize_action`** — sends a test request for a **custom** action and activates it. Required after creating or changing one.
-- **`attach_action_to_agent`** / **`detach_action_from_agent`** — `model_id`, `action_slug`, `attachment_type` (`before`, `during`, `after`), `confirmed`. Both change the **live agent immediately** and save a new version; neither goes into a draft.
-- **`get_agent_actions`** — what's attached to an agent now.
+- **`attach_action_to_agent`** / **`detach_action_from_agent`** — `model_id`, `action_slug`, `attachment_type` (`before`, `during`, `after`), `confirmed`. Attach also takes an optional `input_variables_mapping`: how each of the action's `input_variables` is filled for this agent. To change it on an attached action, call attach again with the same `action_slug` and `attachment_type`; the list replaces the whole mapping. Both change the **live agent immediately** and save a new version; neither goes into a draft.
+- **`get_agent_actions`** — what's attached to an agent now, with each attachment's `input_variables_mapping`.
 - **`list_webhook_logs`**, **`get_webhook_log_detail`** — request and response of real action executions, for debugging.
 
 - **Confirmation:** if a tool's description says the server asks the user to confirm the call, don't ask in the chat first: call the tool and leave `confirmed` out, and the server shows the user the change and asks once. Otherwise confirm in the chat: state the change (action, agent, timing, what changes), get the user's explicit yes, then call the tool with `confirmed: true`.
@@ -45,14 +44,14 @@ The MCP action tools have their own field names, which differ from the REST API 
 | Score the call against criteria | `custom_eval` | `after` |
 | Email a summary of every completed call | `email` | `after` |
 
-4. **Side effects.** If the action writes to a real system (creates orders, bookings, tickets, sends messages), say so and agree how to test it safely — a sandbox URL, a test record, or a test copy of the agent. Every test request (`test_api_call`, `initialize_action`) to such an endpoint needs the user's explicit yes first (Step 3).
+4. **Side effects.** If the action writes to a real system (creates orders, bookings, tickets, sends messages), say so and agree how to test it safely — a sandbox URL, a test record, or a test copy of the agent. Every test request to such an endpoint, from `initialize_action` or your own HTTP tool, needs the user's explicit yes first (Step 3).
 
 MCP-server actions (`type: "mcp"`) can't be created here — they're configured in the dashboard under Settings → MCP.
 
 ## Step 1 — Prerequisites
 
 - **Booking and provider-backed actions:** call `list_integrations`. If the provider (Cal.com, GoHighLevel, …) is missing or `is_configured` is false, stop and tell the user to connect it on the Integrations page first.
-- **Custom actions:** call the endpoint with `test_api_call`, using realistic example values, to see the actual response. Build the action's inputs and the agent's use of the response from what comes back, not from assumptions. If the request writes data or sends a message, get the user's explicit yes first (Step 3).
+- **Custom actions:** if you can send HTTP requests yourself, call the endpoint with realistic example values to see the actual response. Otherwise ask the user for an example response. Build the action's inputs and the agent's use of the response from what comes back, not from assumptions. If the request writes data or sends a message, get the user's explicit yes first (Step 3).
 
 ## Step 2 — Create with the right shape
 
@@ -127,9 +126,9 @@ For **custom** actions, call `initialize_action` after every create or change, w
 Check the response:
 
 - The status is 2xx and the body contains what the agent needs.
-- If it fails, read the error, compare the request with what worked in `test_api_call`, fix with `update_action`, and initialize again. Common causes: wrong method, a body placeholder that doesn't match an input variable name, a missing auth header (have the user set it in the dashboard), or a slow endpoint (consider `failure_timeout` and a `start_message` so the caller isn't left in silence).
+- If it fails, read the error, compare the request with the endpoint's documentation or an example response, fix with `update_action`, and initialize again. Common causes: wrong method, a body placeholder that doesn't match an input variable name, a missing auth header (have the user set it in the dashboard), or a slow endpoint (consider `failure_timeout` and a `start_message` so the caller isn't left in silence).
 
-`initialize_action` calls the real endpoint, and so does `test_api_call`. Before any request that writes data or sends a message, show the user the exact URL and the example values, and send it only after their explicit yes. Use test values.
+`initialize_action` calls the real endpoint. Before any request that writes data or sends a message, show the user the exact URL and the example values, and send it only after their explicit yes. Use test values.
 
 ## Step 4 — Attach
 

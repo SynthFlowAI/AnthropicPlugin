@@ -15,7 +15,7 @@ It works for Single-Prompt agents, transfer flows, escalation logic, support/sal
 
 When the prompt lives in a Synthflow workspace rather than in the conversation, pull it with the Synthflow MCP tools: `get_agent` for the live prompt and settings, `get_agent_actions` / `get_action` for the action descriptions the prompt must agree with, and `list_agent_versions` / `get_agent_version_diff` when comparing an edit for regression risk. To check how a Synthflow feature actually works, search the official docs with `search_docs`.
 
-`get_agent` returns only the live configuration, never an unpublished draft. To review a draft, check `list_agent_versions` for a row with `is_draft=true`, then call `get_agent_version_diff` with its default `version_id` (`draft`). It lists only the fields the draft changes, with their new values: review the draft's `new_value` for each changed field, and the live value from `get_agent` for every field the draft leaves alone. Say which version you reviewed.
+`get_agent` returns the live configuration by default. To review a draft, check `list_agent_versions` for a row with `is_draft=true`, then call `get_agent` with `version_id` `draft` for the full draft configuration, and `get_agent_version_diff` with its default `version_id` (`draft`) to see which fields the draft changes. To review an older published version, pass its `version_id` from `list_agent_versions` to `get_agent`. Say which version you reviewed.
 
 ## Core Review Philosophy
 

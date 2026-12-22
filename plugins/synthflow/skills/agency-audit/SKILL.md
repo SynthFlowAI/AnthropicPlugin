@@ -61,7 +61,7 @@ Use cheap checks first, and open individual agents only where needed.
 
 **Per agent, only for the agents in scope of the standard:**
 
-- `get_agent_actions` — the expected actions are attached (by name and `attachment_type`). It can't show trigger conditions or input-variable mappings; say so if the standard includes them.
+- `get_agent_actions` — the expected actions are attached (by name and `attachment_type`). It shows each attachment's `input_variables_mapping` but not trigger conditions; say so if the standard includes them.
 - `get_agent_knowledge_base` — the expected KB is attached, or any KB if the standard only says "has a KB".
 - `list_agent_versions` — a row with `is_draft` true means unpublished changes. Report it; don't publish it.
 - `get_agent` — settings the filters couldn't settle, such as working hours or greeting.
@@ -105,7 +105,7 @@ Only after the report, and only what the user asks for.
   3. If its description says the server asks the user to confirm, call it with `confirmed` left out. Otherwise get the user's yes and call it with `confirmed: true` and the same filter.
   4. If it returns `updated_count: 0`, say no agents matched and ask before changing the scope.
   5. Read a few agents back with `get_agent` and compare each changed field with the requested value. Check `llm` in particular: a workspace limited to the Synthflow LLM gets that instead, with no error. Report the stored value, not the requested one.
-- **Can't be fixed over MCP:** cloning an agent, with its actions and KB, into another subaccount, moving agents or numbers between subaccounts, and editing action trigger conditions or input-variable mappings. Point the user to the Synthflow app.
+- **Can't be fixed over MCP:** cloning an agent, with its actions and KB, into another subaccount, moving agents or numbers between subaccounts, and editing action trigger conditions. Point the user to the Synthflow app.
 
 ## Rules
 

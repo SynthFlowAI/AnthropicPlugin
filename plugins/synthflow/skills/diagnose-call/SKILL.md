@@ -14,7 +14,7 @@ This skill is read-only.
 ## Tools this uses
 
 - **`list_calls`** — find the call: by `lead_phone_number` (exact match: normalize the number to E.164 first, e.g. `+14155550123`; a leading `+` is optional), `model_id`, date range, `call_status`, `end_call_reason`, `duration_min`/`duration_max`. Without `from_date`/`to_date` it searches only the **last 7 days**, and it cuts any window longer than **31 days** to 31 days.
-- **`get_call_details`** — transcript, timeline, executed actions, end-call reason, labels, recording URL.
+- **`get_call_details`** — transcript, executed actions, end-call reason, labels, recording URL, and the failure fields: `end_call_reason_detail`, `error_message`, `telephony_disconnect_reason`, `telephony_hangup`, `telephony_start`/`telephony_end`. Times are ISO 8601 UTC.
 - **`get_call_details_batch`** — up to 25 calls at once, for comparing similar calls.
 - **`list_webhook_logs`** — action and webhook executions, filterable by `call_id`, `model_id`, `status`, `webhook_type` (`custom_action`, `external_webhook`, `inbound_webhook`), `time_range` (`15m`, `1h`, `24h` or `7d`; `7d` is the longest). Leave `time_range` out to search every stored log, which is what you want when filtering by `call_id`.
 - **`get_webhook_log_detail`** — full request, response, status code, duration, and error for one execution.
@@ -27,7 +27,7 @@ This skill is read-only.
 Be upfront about this — it decides what you can conclude:
 
 - **Audio:** recordings can't be played over MCP. Latency, interruptions, silence, and mispronunciation can't be confirmed from a transcript. Share the recording URL and ask the user to listen at the timestamp.
-- **Telephony internals:** there's no SIP signalling, carrier error codes, RTP or media traces, or trunk registration status. When the evidence points at the phone network, say so and recommend opening a support ticket with the call id.
+- **Telephony internals:** beyond the call's `end_call_reason_detail` and `telephony_disconnect_reason`, there's no SIP signalling, RTP or media traces, or trunk registration status. When the evidence points at the phone network, say so and recommend opening a support ticket with the call id.
 - **Flow Designer internals:** there's no per-node execution trace. You can see what the agent said and which actions ran, not which node it was in.
 
 ## Step 1 — Find the call
@@ -41,7 +41,8 @@ If the issue repeats ("all transfers failed today"), pick 3–5 representative c
 From `get_call_details`, note:
 
 - Status, direction, duration, start time, agent, and **end-call reason**.
-- The **timeline**: when the agent spoke, when actions ran, when the call ended, and who ended it.
+- **Why it failed**, if it did: `end_call_reason_detail` (the error, host, timeout or SIP code behind a failure end-call reason), `error_message`, and the carrier's `telephony_disconnect_reason`. Quote them as the confirmed cause. When they are null, nothing was recorded; don't invent one.
+- The **timeline** from the transcript and actions: when the agent spoke, when actions ran, when the call ended, and who ended it (`telephony_hangup`).
 - **Executed actions:** which ran, with what inputs, and what they returned or which error.
 - The **transcript** around the moment it went wrong.
 
@@ -78,9 +79,10 @@ Write down a one-line timeline of what happened before forming a theory.
 1. The extractor's `return_value` on the call and the transcript: was the information actually said?
 2. The extractor's question text and choices (`get_action`): ambiguous wording or missing choices are the usual cause.
 
-**Outbound call didn't connect**
-1. `call_status` (`failed`, `busy`, `no_answer`, `hangup_on_voicemail`) and duration.
-2. Several failures from the same number around the same time suggests a number, trunk, or concurrency problem — that's telephony; recommend a support ticket with the call ids.
+**Outbound call didn't connect, or is stuck in queue or in progress**
+1. `call_status` (`failed`, `busy`, `no_answer`, `hangup_on_voicemail`, `queue`, `in-progress`), duration, `end_call_reason_detail`, `error_message` and `telephony_disconnect_reason`.
+2. Report the last known `call_status` and start time as recorded. The `telephony_*` fields are filled in after the call ends, so on a queued or in-progress call a null `telephony_start` means not recorded yet, not that the call never reached the carrier. A call that stays in `queue` for a long time is a known pattern when the agent has no phone number or the account is on hold; check those, but say it is a likely cause, not a confirmed one.
+3. Several failures from the same number around the same time suggests a number, trunk, or concurrency problem — that's telephony; recommend a support ticket with the call ids.
 
 ## Step 4 — Check for a recent change
 
